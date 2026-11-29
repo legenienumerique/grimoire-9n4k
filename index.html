@@ -1284,7 +1284,9 @@ function build(rows, ok){
   if(eve && eve <= today){
     const er = list.find(x => x.date === eve);
     list = list.filter(x => x.date !== eve);
-    list.push({kind:'fin', date:eve, texte:(TEXTE_FINAL || '').trim() || (er ? er.citation : '')});
+    // 29/11 : si la ligne du Sheet est une page complète (avec un mot de Dieu), on la garde en entier
+    const tf = (TEXTE_FINAL || '').trim();
+    list.push(Object.assign({}, er || {}, {kind:'fin', date:eve, texte:tf || (er && !er.mot ? er.citation : '')}));
   }
   // Le soir de la rencontre : la page de bascule remplace la ligne du Sheet
   if(RENCONTRE && RENCONTRE <= today){
@@ -1298,6 +1300,12 @@ function build(rows, ok){
   list.sort((a, b) => cle(a) < cle(b) ? -1 : 1);
   let gi = 0;
   list.forEach((p, i) => { p.n = i + 1; if(p.kind !== 'elle') p.g = gi++; });
+  // 29/11 : après la dernière page, toutes les étoiles de la saison 1 lui sont acquises (la Lyre est complète)
+  if((!T.test || Q.has('lyre')) && eve && today > eve){
+    let n = 0;
+    list.forEach(p => { if(p.kind !== 'elle' && p.date <= eve && !S.lus.includes(p.date)){ S.lus.push(p.date); n++; } });
+    if(n){ S.lus.sort(); S.etoileRendue = S.etoileRendue || iso(clock()); saveS(); majURLCiel(); }
+  }
   const vis = list.filter(p => p.kind === 'elle' || p.date < today || (p.date === today && un));
   if(ok){ S.rows = rows.filter(r => r.date < today || (r.date === today && un)); saveS(); }
   ST = {list:vis, ok, today, un, key:today + '|' + un, s2:!!RENCONTRE && (today > RENCONTRE || (today === RENCONTRE && un))};
@@ -1433,6 +1441,31 @@ function showNouveautes(suite, direct){
   view.append(d);
   if(direct) go.onclick(); else focusSoft(d.querySelector('h1'));
 }
+/* 29/11 : le soir du 28, la page finale s'est mal ouverte (une étoile et le film de la Lyre manquaient).
+   Proposé une seule fois à la prochaine arrivée, à toute heure, tant que le film n'a pas été vu. */
+function lyreARattraper(){
+  const eve = RENCONTRE ? addDays(RENCONTRE, -1) : null;
+  if(!eve || ST.today <= eve || S.lyreProposee || T.test && !Q.has('lyre')) return false;
+  if(Array.isArray(S.mythes) && S.mythes.includes(1)) return false;
+  return ST.list.filter(p => p.kind !== 'elle' && p.date <= eve && isRead(p.date)).length >= 2 * PAR_CONST;
+}
+function showLyreRattrapage(){
+  S.lyreProposee = ST.today; saveS();
+  music(null); screen();
+  const fin = ST.list.find(p => p.kind === 'fin');
+  const d = el('section', 'screen');
+  d.innerHTML = '<svg class="art" viewBox="-40 -40 80 80" aria-hidden="true" style="width:90px"><path d="M0 -36L7 -7 36 0 7 7 0 36 -7 7 -36 0 -7 -7Z" fill="#fff3d6" style="filter:drop-shadow(0 0 8px rgba(255,200,120,.9))"/></svg>'
+    + '<h1 class="msg" tabindex="-1">Hier soir, une étoile s’était égarée.</h1>'
+    + '<p class="sur">Ta dernière page ne s’est pas ouverte en entier : il manquait une étoile, mon mot et l’histoire de la Lyre. Je les ai retrouvées. Ta quatorzième étoile brille, et la Lyre est complète.</p>';
+  const go = el('button', 'lbtn rouge', '▶ Dieu te raconte la lyre d’Orphée (1 min 20, avec le son)'); go.type = 'button'; go.style.marginTop = '22px';
+  go.onclick = () => { reveilSon(); voirMythe(1, () => { if(fin) location.hash = 'page-' + fin.n; else route(); }); };
+  d.append(go);
+  if(fin){ const rl = el('button', 'lbtn', 'Relire ma page d’hier'); rl.type = 'button'; rl.onclick = () => { location.hash = 'page-' + fin.n; }; d.append(rl); }
+  const skip = el('button', 'rap-non', 'Plus tard'); skip.type = 'button'; skip.onclick = () => { route(); };
+  d.append(skip, el('p', 'sig', 'Dieu'));
+  view.append(d);
+  focusSoft(d.querySelector('h1'));
+}
 function boutonNouveautes(where){
   const b = el('button', 'lbtn', '▶ Revoir les nouveautés du grimoire'); b.type = 'button'; b.style.marginTop = '14px';
   b.onclick = () => { reveilSon(); showNouveautes(route, true); };
@@ -1441,6 +1474,7 @@ function boutonNouveautes(where){
 
 function tonight(){
   // 24/11 : la vidéo des nouveautés n'est plus proposée (demande d'Eliott)
+  if(lyreARattraper()) return showLyreRattrapage();
   if(!ST.un) return showSleep();
   const p = ST.list.find(x => x.date === ST.today);
   // La page du soir rejoue toujours le geste, même déjà lue (consigne : tout le parcours à chaque arrivée)
@@ -1967,7 +2001,7 @@ const FOND_CIEL = (() => {
   return out;
 })();
 // Le mythe d'une constellation complète, en petit film (plein écran, comme l'intro)
-function voirMythe(ci){
+function voirMythe(ci, suite){
   const K = CIEL[ci]; music(null);
   const w = el('div', 'intro-v nouv');
   w.innerHTML = '<video playsinline preload="auto" src="' + K.video + '" aria-describedby="mythe-txt"></video>'
@@ -1979,7 +2013,7 @@ function voirMythe(ci){
     if(fini) return; fini = true;
     try{ v.pause(); }catch(e){} w.remove();
     const l = Array.isArray(S.mythes) ? S.mythes : []; if(!l.includes(ci)) l.push(ci); S.mythes = l; saveS();
-    showCiel(ci);
+    if(suite) suite(); else showCiel(ci);
   };
   v.muted = !Snd.on; v.onended = done; v.onerror = done;
   w.querySelector('.intro-skip').onclick = done;
@@ -2097,8 +2131,13 @@ function showPage(p, opt){
       + '<a class="lbtn rouge" href="' + URL_CONTE + '" target="_blank" rel="noopener">🌹 Ouvrir La dernière rose</a></div>'
       + '<p class="last">Le grimoire est à nous deux, maintenant.</p>';
   } else if(p.kind === 'fin'){
-    reading.innerHTML = '<div class="mot final">' + (p.texte ? '<p>' + esc(p.texte) + '</p>' : '') + '<p class="sig">Dieu</p></div>'
-      + '<p class="last">Demain, le conte cesse d\'être un conte.</p>';
+    if(p.texte) reading.innerHTML = '<div class="mot final"><p>' + esc(p.texte) + '</p><p class="sig">Dieu</p></div>';
+    else {
+      const src = p.auteur ? '<p class="src">— ' + esc(p.auteur) + (p.oeuvre ? ', <i>' + esc(p.oeuvre) + '</i>' : '') + '</p>' : '';
+      reading.innerHTML = '<blockquote class="cit">' + esc(citText(p.citation)) + '</blockquote>' + src
+        + (p.mot ? '<div class="mot"><p>' + esc(p.mot) + '</p><p class="sig">Dieu</p></div>' : '');
+    }
+    reading.innerHTML += '<p class="last">Demain, le conte cesse d\'être un conte.</p>';
   } else {
     const src = p.auteur ? '<p class="src">— ' + esc(p.auteur) + (p.oeuvre ? ', <i>' + esc(p.oeuvre) + '</i>' : '') + '</p>' : '';
     const mot = p.mot ? '<div class="mot"><p>' + esc(p.mot) + '</p><p class="sig">Dieu</p></div>' : '';
