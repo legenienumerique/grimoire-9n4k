@@ -168,6 +168,9 @@ button{font:inherit;color:inherit}
 .mot{margin:30px auto 0;max-width:30em;padding:18px 20px 12px;transform:rotate(-1.2deg);border-radius:3px;
   background:linear-gradient(#f1e8d5,#e4d5b6);color:#2a1c12;box-shadow:0 10px 26px rgba(0,0,0,.55)}
 .mot p{margin:0;font-style:italic;font-size:1.25rem;line-height:1.4;white-space:pre-line}
+.cit.rep-seule{font-size:1.3rem;line-height:1.5;text-align:left;text-wrap:pretty}
+.reading > .who{margin:0 0 14px;text-align:center;font-style:italic;color:var(--red-text)}
+.reading > .sig{margin-top:12px;text-align:right;font-size:1.35rem;font-weight:600;color:#8b0000}
 .mot .sig{margin-top:10px;text-align:right;font-size:1.35rem;font-weight:600;color:#8b0000}
 .mot .sig::before{content:"— "}
 .mot.final p:first-child{font-size:1.3rem}
@@ -1242,7 +1245,9 @@ function toRows(text){
   const get = (r, k) => col[k] >= 0 && r[col[k]] != null ? String(r[col[k]]).trim() : '';
   const out = [];
   all.forEach(r => {
-    const date = parseDate(get(r, 'date')), citation = get(r, 'citation');
+    const date = parseDate(get(r, 'date'));
+    // Soir de « réponse seule » : pas de citation, juste le mot de Dieu
+    const citation = get(r, 'citation') || (get(r, 'motdedieu') ? '—' : '');
     if(!date || !citation || /^#(N\/A|REF|VALUE|ERROR)/i.test(citation)) return;
     if(col.valide >= 0 && !/^(true|vrai|oui|1|x)$/i.test(get(r, 'valide'))) return;   // sécurité : jamais une ligne non cochée
     out.push({date, citation, auteur:get(r, 'auteur'), oeuvre:get(r, 'oeuvre'), mot:get(r, 'motdedieu'), musique:get(r, 'musique'),
@@ -2124,7 +2129,8 @@ function showPage(p, opt){
     + '<section class="reading" hidden tabindex="-1"></section><section class="toi" aria-labelledby="toi-t" hidden></section><nav class="after" aria-label="Pages" hidden></nav>';
   const stage = art.querySelector('.stage'), hint = art.querySelector('.hint'), alt = art.querySelector('.alt'),
         reading = art.querySelector('.reading'), after = art.querySelector('.after');
-  const full = p.kind === 'fin' || p.kind === 'bascule' ? '' : citText(p.citation);
+  const seul = p.kind === 'cit' && p.citation === '—' && !!p.mot;
+  const full = p.kind === 'fin' || p.kind === 'bascule' ? '' : seul ? p.mot : citText(p.citation);
   if(p.kind === 'bascule'){
     reading.innerHTML = '<div class="mot final"><p>' + esc(p.texte) + '</p><p class="sig">Dieu</p></div>'
       + '<div class="rose-lien"><p>Une dernière chose. Ce soir, un conte t\'attend. Il s\'appelle <i>La dernière rose</i>. Ouvre-le quand tu seras seule, avec le son : il est à toi.</p>'
@@ -2138,6 +2144,8 @@ function showPage(p, opt){
         + (p.mot ? '<div class="mot"><p>' + esc(p.mot) + '</p><p class="sig">Dieu</p></div>' : '');
     }
     reading.innerHTML += '<p class="last">Demain, le conte cesse d\'être un conte.</p>';
+  } else if(seul){
+    reading.innerHTML = '<p class="who">Dieu te répond</p><p class="cit rep-seule">' + esc(full) + '</p><p class="sig">Dieu</p>';
   } else {
     const src = p.auteur ? '<p class="src">— ' + esc(p.auteur) + (p.oeuvre ? ', <i>' + esc(p.oeuvre) + '</i>' : '') + '</p>' : '';
     const mot = p.mot ? '<div class="mot"><p>' + esc(p.mot) + '</p><p class="sig">Dieu</p></div>' : '';
