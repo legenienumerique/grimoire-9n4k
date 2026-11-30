@@ -1246,12 +1246,15 @@ function toRows(text){
   const out = [];
   all.forEach(r => {
     const date = parseDate(get(r, 'date'));
-    // Soir de « réponse seule » : pas de citation, juste le mot de Dieu
-    const citation = get(r, 'citation') || (get(r, 'motdedieu') ? '—' : '');
+    // Soir de « réponse seule » : pas de citation, juste le mot de Dieu (dans mot_de_dieu ou, à défaut, reponse_dieu)
+    let mot = get(r, 'motdedieu'), reponse = get(r, 'reponsedieu') || get(r, 'reponsededieu');
+    const seule = !get(r, 'citation');
+    if(seule && !mot && reponse){ mot = reponse; reponse = ''; }
+    const citation = get(r, 'citation') || (mot ? '—' : '');
     if(!date || !citation || /^#(N\/A|REF|VALUE|ERROR)/i.test(citation)) return;
     if(col.valide >= 0 && !/^(true|vrai|oui|1|x)$/i.test(get(r, 'valide'))) return;   // sécurité : jamais une ligne non cochée
-    out.push({date, citation, auteur:get(r, 'auteur'), oeuvre:get(r, 'oeuvre'), mot:get(r, 'motdedieu'), musique:get(r, 'musique'),
-      question:get(r, 'question'), curseur:get(r, 'curseur'), reponse:get(r, 'reponsedieu') || get(r, 'reponsededieu')});
+    out.push({date, citation, auteur:get(r, 'auteur'), oeuvre:get(r, 'oeuvre'), mot, musique:get(r, 'musique'),
+      question:get(r, 'question'), curseur:get(r, 'curseur'), reponse});
   });
   return out;
 }
