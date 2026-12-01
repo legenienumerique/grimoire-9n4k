@@ -27,10 +27,15 @@
 <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="demarrage/demarrage-750x1334.png">
 <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="demarrage/demarrage-1242x2208.png">
 <script>
-/* iPhone : sans manifeste, l'icône s'ouvre sur l'adresse en cours (celle qui porte ses étoiles) */
-if(/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)){
-  const m = document.querySelector('link[rel="manifest"]'); if(m) m.remove();
-}
+/* Trois applis possibles sur un même téléphone : celle de Ma Reine (adresse simple), celle du Roi (?roi=…)
+   et l'aperçu du Roi qui montre exactement ce qu'elle voit (?apercu=…). Chacune a son manifeste (Android)
+   et son nom d'icône. iPhone : sans manifeste, l'icône s'ouvre sur l'adresse en cours. */
+(() => {
+  const q = location.search, m = document.querySelector('link[rel="manifest"]'), t = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+  const mode = /[?&]apercu=/.test(q) ? 'apercu' : /[?&]roi=(?!0(&|$))/.test(q) ? 'roi' : '';
+  if(mode){ m.href = 'manifest-' + mode + '.webmanifest'; t.content = mode === 'roi' ? 'Grimoire Roi' : 'Grimoire Reine'; }
+  if(/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) m.remove();
+})();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -218,6 +223,10 @@ button{font:inherit;color:inherit}
 .tbtn .pastille{position:absolute;top:6px;right:2px;min-width:16px;height:16px;font-size:.66rem;padding:0 4px}
 @keyframes pouls{50%{box-shadow:0 0 0 2px var(--bg),0 0 4px rgba(232,83,106,.3)}}
 .loading{padding-top:30vh;text-align:center;font-style:italic;font-size:1.3rem;color:var(--muted)}
+#apercu{position:fixed;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:80;margin:0;padding:5px 10px;border-radius:999px;border:1px solid rgba(232,83,106,.6);
+  background:rgba(40,6,12,.9);font-size:.9rem;font-style:italic;color:#ffd2da;pointer-events:none}
+.toast{position:fixed;left:50%;bottom:calc(70px + env(safe-area-inset-bottom));z-index:90;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:10px;
+  background:#1a120a;border:1px solid var(--hair);color:var(--gold-pale);font-size:1.02rem;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.6)}
 #testb{position:fixed;left:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:80;margin:0;padding:4px 8px;border-radius:6px;background:#3d0d19;
   font-family:system-ui,sans-serif;font-size:.68rem;color:var(--ink);pointer-events:none}
 
@@ -501,6 +510,7 @@ html.rm .accueil .patte{animation:none;opacity:.9}
 <div id="petals" aria-hidden="true"></div>
 <div id="sr" class="sr-only" aria-live="polite"></div>
 <p id="testb" hidden></p>
+<p id="apercu" hidden>👁 Aperçu · ce que voit Ma Reine</p>
 
 <script>
 (() => {
@@ -709,7 +719,9 @@ if(T.test){ const b = $('#testb'); b.hidden = false; const up = () => { const c 
 /* =========================================================
    MÉMOIRE DU TÉLÉPHONE
    ========================================================= */
-const KEY = T.test ? 'grimoire.test.v1' : 'grimoire.v1';
+/* L'aperçu du Roi : ce que voit Ma Reine, en lecture seule, avec sa propre mémoire (rien ne part en son nom) */
+const APERCU = Q.get('apercu') === CLE_ROI;
+const KEY = T.test ? 'grimoire.test.v1' : APERCU ? 'grimoire.apercu.v1' : 'grimoire.v1';
 let S = {};
 try{ S = JSON.parse(localStorage.getItem(KEY)) || {}; }catch(e){ S = {}; }
 if(!Array.isArray(S.lus)) S.lus = [];
@@ -719,8 +731,9 @@ function saveS(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
 const isRead = d => S.lus.includes(d);
 function markRead(d){ if(!isRead(d)){ S.lus.push(d); S.lus.sort(); saveS(); majURLCiel(); } }
 // Qui tient le grimoire : Ma Reine, ou Mon Roi (avec sa clé)
-if(Q.has('roi')){ S.roi = Q.get('roi') === CLE_ROI; saveS(); }
-const ME = S.roi ? 'roi' : 'reine', AUTRE = ME === 'roi' ? 'reine' : 'roi';
+if(Q.has('roi') && !APERCU){ S.roi = Q.get('roi') === CLE_ROI; saveS(); }
+const ME = S.roi && !APERCU ? 'roi' : 'reine', AUTRE = ME === 'roi' ? 'reine' : 'roi';
+if(APERCU) $('#apercu').hidden = false;
 /* Ouverture depuis l'icône de l'iPhone : les pages lues glissées dans l'adresse */
 if(!T.test || Q.has('ciel')){
   const ciel = (Q.get('ciel') || '').split('.').filter(x => /^\d{6}$/.test(x)).map(x => '20' + x.slice(0, 2) + '-' + x.slice(2, 4) + '-' + x.slice(4));
@@ -728,7 +741,7 @@ if(!T.test || Q.has('ciel')){
 }
 const STANDALONE = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 function majURLCiel(){
-  if(!IOS || STANDALONE || T.test || !history.replaceState) return;
+  if(!IOS || STANDALONE || T.test || APERCU || !history.replaceState) return;
   const v = S.lus.filter(d => /^\d{4}-\d\d-\d\d$/.test(d)).map(d => d.slice(2).replace(/-/g, '')).join('.');
   const roi = Q.has('roi') ? 'roi=' + encodeURIComponent(Q.get('roi')) : '';
   const q = [roi, v ? 'ciel=' + v : ''].filter(Boolean).join('&');
@@ -837,7 +850,7 @@ function build(){
   anciennes.forEach((p, i) => { p.n = i + 1; });
   const vis = anciennes.filter(p => reveleD(p.date));
   // Après la rencontre, toutes les premières pages comptent comme lues (règle du 29/11)
-  if(!T.test && today > RENCONTRE){ let n = 0; vis.forEach(p => { if(p.date < RENCONTRE && !S.lus.includes(p.date)){ S.lus.push(p.date); n++; } }); if(n){ S.lus.sort(); saveS(); } }
+  if(!T.test && today > RENCONTRE){ let n = 0; vis.forEach(p => { if(p.date <= RENCONTRE && !S.lus.includes(p.date)){ S.lus.push(p.date); n++; } }); if(n){ S.lus.sort(); saveS(); } }
 
   /* 2. Tout ce qui s'écrit dans le grimoire (formulaire + ce qui attend sur ce téléphone) */
   const brut = [].concat(FORMROWS, Array.isArray(S.miennes) ? S.miennes.map(formRow) : [], T.demo ? demo() : [], S.envois.map(formRow));
@@ -917,7 +930,13 @@ async function poster(r){
   ['id', 'date', 'citation', 'auteur', 'oeuvre', 'mot', 'question'].forEach(k => { if(ch[k]) f.append(ch[k], r[k] || ''); });
   try{ await fetch(FORM.action, {method:'POST', mode:'no-cors', body:f}); r.envoye = true; saveS(); }catch(e){}
 }
+function toast(t){
+  document.querySelectorAll('.toast').forEach(x => x.remove());
+  const x = el('div', 'toast', t); x.setAttribute('role', 'status'); document.body.append(x);
+  setTimeout(() => x.remove(), 3200);
+}
 function envoyer(r){
+  if(APERCU){ toast('Aperçu : tu vois ce qu\'elle voit, mais rien ne part en son nom.'); return null; }
   r = Object.assign({date:iso(clock()), citation:'', oeuvre:'', mot:'', question:''}, r, {auteur:ME, envoye:false});
   S.envois = S.envois.filter(x => !(x.id === r.id && x.auteur === r.auteur));
   S.envois.push(r); saveS(); poster(r);
@@ -1274,7 +1293,7 @@ function sectionLettre(l, liv){
     const maj = () => r.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(mine() === b.textContent)));
     REACTIONS.forEach(e => {
       const b = el('button', '', e); b.type = 'button'; b.setAttribute('aria-label', 'Réagir ' + e);
-      b.onclick = () => { if(mine() === e) return; envoyer({id:'reac-' + l.id, mot:e}); ST.reacs.set(l.id + '|' + ME, e); maj(); buzz(10); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); announce('Réaction envoyée.'); };
+      b.onclick = () => { if(mine() === e || !envoyer({id:'reac-' + l.id, mot:e})) return; ST.reacs.set(l.id + '|' + ME, e); maj(); buzz(10); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); announce('Réaction envoyée.'); };
       r.append(b);
     });
     maj(); a.append(r);
@@ -1341,6 +1360,12 @@ function showLettres(cible){
 /* ---------- Écrire ---------- */
 function showEcrire(){
   screen();
+  if(APERCU){
+    const d = el('section', 'screen');
+    d.innerHTML = COURONNE + '<h1 tabindex="-1">Aperçu de Ma Reine</h1><p class="attente">Ici, tu vois exactement ce qu\'elle voit. Pour écrire, ouvre ton grimoire de Roi.</p>';
+    const back = el('button', 'lien', 'Revenir'); back.type = 'button'; back.onclick = () => { history.length > 1 ? history.back() : (location.hash = ''); };
+    d.append(back); view.append(d); focusSoft(d.querySelector('h1')); return;
+  }
   const ex = maLettreDuSlot();
   const b = S.brouillon || {};
   const ref = b.ref ? ST.lettres.find(l => l.id === b.ref) : null;
@@ -1414,7 +1439,8 @@ function showQuestion(){
       const go = el('button', 'lbtn or', 'Envoyer ma réponse'); go.type = 'button';
       go.onclick = () => {
         const t = ta.value.trim(); if(!t){ ta.focus(); return; }
-        envoyer({id:'q-' + ST.today, mot:t}); delete S.brouillonQ; saveS(); build(); buzz(12); showQuestion();
+        if(!envoyer({id:'q-' + ST.today, mot:t})) return;
+        delete S.brouillonQ; saveS(); build(); buzz(12); showQuestion();
       };
       d.append(ta, go);
       if(lui != null) d.append(el('p', 'attente-q', NOMS[AUTRE].appel + ' a déjà répondu. Sa réponse se dévoilera avec la tienne.'));
@@ -1513,7 +1539,7 @@ function ecrireMarge(pid){
   ab.append(non, oui); p.append(ta, ab); m.append(p); document.body.append(m);
   const fermer = () => m.remove();
   non.onclick = fermer; m.addEventListener('click', e => { if(e.target === m) fermer(); });
-  oui.onclick = () => { envoyer({id:'marge-' + pid, mot:ta.value.trim()}); ST.marges.set(pid + '|' + ME, ta.value.trim()); fermer(); buzz(10); showLivre(pid); };
+  oui.onclick = () => { if(!envoyer({id:'marge-' + pid, mot:ta.value.trim()})) return; ST.marges.set(pid + '|' + ME, ta.value.trim()); fermer(); buzz(10); showLivre(pid); };
   focusSoft(ta);
 }
 

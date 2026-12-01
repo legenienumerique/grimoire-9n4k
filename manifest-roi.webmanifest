@@ -1,0 +1,33 @@
+{
+  "name": "Le Grimoire du Roi",
+  "short_name": "Grimoire Roi",
+  "description": "Notre grimoire, vu par le Roi.",
+  "lang": "fr",
+  "start_url": "./?roi=k7r2v9",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "./?app=roi"
+}
