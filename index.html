@@ -384,6 +384,11 @@ button{font:inherit;color:inherit}
 .rep.reine small{color:var(--red-text)}
 .rep p{margin:0;font-size:1.2rem;line-height:1.4;white-space:pre-line}
 .rep.voile p{filter:blur(6px);user-select:none}
+.qligne{margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid rgba(201,169,110,.14)}
+.qligne label{display:block;margin:0 0 6px;font-size:1.1rem;color:var(--gold-pale)}
+.qligne label small{font-style:italic;color:var(--muted)}
+.carnet .qligne textarea{min-height:0;font-size:1.1rem}
+.qligne .pbtn{margin-top:8px;background:var(--gold);border-color:var(--gold);color:#1a120a}
 .attente-q{margin:14px 0 0;text-align:center;font-style:italic;font-size:1.1rem;color:var(--muted)}
 .archives{margin:26px 0 0}
 .archives h2{margin:0 0 8px;text-align:center;font-weight:500;font-style:italic;font-size:1.3rem;color:var(--gold)}
@@ -734,6 +739,9 @@ function markRead(d){ if(!isRead(d)){ S.lus.push(d); S.lus.sort(); saveS(); majU
 if(Q.has('roi') && !APERCU){ S.roi = Q.get('roi') === CLE_ROI; saveS(); }
 const ME = S.roi && !APERCU ? 'roi' : 'reine', AUTRE = ME === 'roi' ? 'reine' : 'roi';
 if(APERCU) $('#apercu').hidden = false;
+const ROI = ME === 'roi';
+// La question d'un jour : celle que le Roi a écrite dans le grimoire, sinon celle prévue dans QUESTIONS (vide = aucune)
+const questionDu = d => ST.qdefs && ST.qdefs.has(d) ? (ST.qdefs.get(d) || null) : (QUESTIONS[d] || null);
 /* Ouverture depuis l'icône de l'iPhone : les pages lues glissées dans l'adresse */
 if(!T.test || Q.has('ciel')){
   const ciel = (Q.get('ciel') || '').split('.').filter(x => /^\d{6}$/.test(x)).map(x => '20' + x.slice(0, 2) + '-' + x.slice(2, 4) + '-' + x.slice(4));
@@ -854,7 +862,7 @@ function build(){
 
   /* 2. Tout ce qui s'écrit dans le grimoire (formulaire + ce qui attend sur ce téléphone) */
   const brut = [].concat(FORMROWS, Array.isArray(S.miennes) ? S.miennes.map(formRow) : [], T.demo ? demo() : [], S.envois.map(formRow));
-  const lettres = new Map(), reacs = new Map(), reps = new Map(), marges = new Map();
+  const lettres = new Map(), reacs = new Map(), reps = new Map(), marges = new Map(), qdefs = new Map();
   const qui = a => /^(roi|reine)$/.test(a) ? a : '';
   brut.forEach(r => {
     const id = r.id; let m;
@@ -870,6 +878,7 @@ function build(){
     else if(id.startsWith('reac-') && qui(r.auteur)) reacs.set(id.slice(5) + '|' + r.auteur, r.mot);
     else if(id.startsWith('q-') && qui(r.auteur)) reps.set(id.slice(2) + '|' + r.auteur, r.mot);
     else if(id.startsWith('marge-') && qui(r.auteur)) marges.set(id.slice(6) + '|' + r.auteur, r.mot);
+    else if(id.startsWith('qdef-') && r.auteur === 'roi') qdefs.set(id.slice(5), r.mot);   // le Roi a écrit ou changé une question
   });
   // Les lettres du Roi écrites dans le Sheet après la rencontre
   flux.forEach(r => { if(r.date > RENCONTRE) lettres.set('flux-' + r.date, {id:'flux-' + r.date, de:'roi', date:r.date, t:'99', flux:true,
@@ -891,11 +900,11 @@ function build(){
   etoiles.sort((a, b) => a.cle < b.cle ? -1 : 1);
 
   const nonLues = L.filter(l => l.de === AUTRE && l.revele && !l.lue);
-  ST = {ok:ST.ok, today, un, anciennes:vis, lettres:L, reacs, reps, marges, etoiles, nonLues, key:today + '|' + un};
+  ST = {ok:ST.ok, today, un, anciennes:vis, lettres:L, reacs, reps, marges, qdefs, etoiles, nonLues, key:today + '|' + un};
   // Pastille : sur l'enveloppe, et sur l'icône de l'appli quand le téléphone le permet
   const pa = $('#bLettres .pastille'); pa.hidden = !nonLues.length; pa.textContent = nonLues.length;
   $('#bLettres').setAttribute('aria-label', 'Nos lettres' + (nonLues.length ? ', ' + nonLues.length + ' non lue' + (nonLues.length > 1 ? 's' : '') : ''));
-  try{ if(navigator.setAppBadge){ if(nonLues.length) navigator.setAppBadge(nonLues.length); else navigator.clearAppBadge(); } }catch(e){}
+  if(!APERCU) try{ if(navigator.setAppBadge){ if(nonLues.length) navigator.setAppBadge(nonLues.length); else navigator.clearAppBadge(); } }catch(e){}
 }
 
 let booting = null, introOn = false;
@@ -966,6 +975,7 @@ function route(){
   if(h === '#ciel') return showCiel();
   if(h === '#ecrire') return showEcrire();
   if(h === '#question') return showQuestion();
+  if(h === '#questions') return showQuestions();
   if(h === '#lettres') return showLettres();
   if((m = h.match(/^#lettre-(.+)$/))) return showLettres(m[1]);
   if(h === '#livre') return showLivre();
@@ -1097,7 +1107,13 @@ function showHall(){
   d.append(soir);
 
   /* La question du jour */
-  const qd = QUESTIONS[ST.today];
+  const qd = questionDu(ST.today);
+  if(!qd && ROI){
+    const c = el('div', 'carte q');
+    c.innerHTML = '<p class="etiq">Question du jour</p><p class="petit">Pas de question aujourd\'hui.</p>';
+    const b = el('button', 'lbtn', 'Écrire la question du jour'); b.type = 'button'; b.onclick = () => { location.hash = 'questions'; };
+    c.append(b); d.append(c);
+  }
   if(qd){
     const moi = ST.reps.get(ST.today + '|' + ME), lui = ST.reps.get(ST.today + '|' + AUTRE);
     const c = el('div', 'carte q');
@@ -1105,7 +1121,9 @@ function showHall(){
       + '<p class="petit">' + (moi && lui ? 'Vos deux réponses sont là.' : moi ? 'Tu as répondu. Elle se dévoilera avec celle de ' + esc(autre) + '.' : lui ? esc(autre) + ' a répondu. À toi.' : 'Chacun répond de son côté.') + '</p>';
     const b = el('button', moi && lui ? 'lbtn rouge' : 'lbtn', moi && lui ? 'Voir nos réponses' : moi ? 'Revoir ma réponse' : 'Répondre'); b.type = 'button';
     b.onclick = () => { location.hash = 'question'; };
-    c.append(b); d.append(c);
+    c.append(b);
+    if(ROI){ const g = el('button', 'lien', 'Modifier ou planifier les questions'); g.type = 'button'; g.onclick = () => { location.hash = 'questions'; }; c.append(g); }
+    d.append(c);
   }
 
   /* Les portes */
@@ -1427,7 +1445,7 @@ function blocReponses(date, voile){
 function showQuestion(){
   screen();
   const d = el('section', 'question');
-  const qd = QUESTIONS[ST.today];
+  const qd = questionDu(ST.today);
   d.innerHTML = '<h1 tabindex="-1">Question du jour</h1>';
   if(qd){
     d.append(el('p', 'laq', qd));
@@ -1450,15 +1468,44 @@ function showQuestion(){
     }
   } else d.append(el('p', 'attente-q', 'Pas de question aujourd\'hui.'));
   // Les jours d'avant
-  const passees = Object.keys(QUESTIONS).filter(x => x < ST.today && (ST.reps.has(x + '|reine') || ST.reps.has(x + '|roi'))).sort().reverse();
+  const passees = Array.from(new Set(Object.keys(QUESTIONS).concat(Array.from(ST.qdefs.keys())))).filter(x => x < ST.today && questionDu(x) && (ST.reps.has(x + '|reine') || ST.reps.has(x + '|roi'))).sort().reverse();
   if(passees.length){
     const ar = el('div', 'archives'); ar.innerHTML = '<h2>Nos réponses d\'avant</h2>';
     passees.forEach(x => {
       const deux = ST.reps.has(x + '|reine') && ST.reps.has(x + '|roi');
-      const det = el('details'); det.innerHTML = '<summary>' + esc(QUESTIONS[x]) + '<small>' + esc(fmtLong(x)) + (deux ? '' : ' · une seule réponse') + '</small></summary>';
+      const det = el('details'); det.innerHTML = '<summary>' + esc(questionDu(x)) + '<small>' + esc(fmtLong(x)) + (deux ? '' : ' · une seule réponse') + '</small></summary>';
       det.append(blocReponses(x, false)); ar.append(det);
     });
     d.append(ar);
+  }
+  if(ROI){ const g = el('button', 'lbtn', 'Modifier ou planifier les questions'); g.type = 'button'; g.onclick = () => { location.hash = 'questions'; }; d.append(g); }
+  const back = el('button', 'lien', 'Revenir'); back.type = 'button'; back.onclick = () => { location.hash = ''; };
+  d.append(back);
+  view.append(d);
+  focusSoft(d.querySelector('h1'));
+}
+/* Le carnet des questions (Roi seulement) : celle du jour et les 3 semaines à venir, à lire et modifier.
+   Ce qu'il écrit part dans le formulaire (id « qdef-date ») et remplace la question prévue ce jour-là.
+   Vide = pas de question ce jour-là. Ma Reine ne voit que la question du jour. */
+function showQuestions(){
+  screen();
+  if(!ROI){ location.hash = 'question'; return; }
+  const d = el('section', 'question carnet');
+  d.innerHTML = '<h1 tabindex="-1">Les questions</h1><p class="attente-q" style="margin:0 0 14px">Ma Reine ne voit que celle du jour. Une question changée arrive chez elle en quelques minutes : mieux vaut la régler la veille.</p>';
+  for(let k = 0; k < 21; k++){
+    const date = addDays(ST.today, k), q = questionDu(date) || '';
+    const perso = ST.qdefs.has(date), repondu = ST.reps.has(date + '|reine') || ST.reps.has(date + '|roi');
+    const box = el('div', 'qligne');
+    box.innerHTML = '<label for="q-' + date + '">' + (k === 0 ? 'Aujourd\'hui' : k === 1 ? 'Demain' : esc(fmtLong(date).replace(/^./, c => c.toUpperCase()))) + '<small>' + (perso ? ' · écrite par toi' : q ? ' · prévue' : ' · aucune') + (repondu ? ' · déjà des réponses' : '') + '</small></label>';
+    const ta = el('textarea'); ta.id = 'q-' + date; ta.value = q; ta.maxLength = 300; ta.rows = 2; ta.placeholder = 'Pas de question ce jour-là';
+    const ok = el('button', 'pbtn', 'Enregistrer'); ok.type = 'button'; ok.hidden = true;
+    ta.addEventListener('input', () => { ok.hidden = ta.value.trim() === q; });
+    ok.onclick = () => {
+      const t = ta.value.trim();
+      if(!envoyer({id:'qdef-' + date, date, mot:t})) return;
+      ST.qdefs.set(date, t); buzz(10); toast(t ? 'Question enregistrée.' : 'Plus de question ce jour-là.'); showQuestions();
+    };
+    box.append(ta, ok); d.append(box);
   }
   const back = el('button', 'lien', 'Revenir'); back.type = 'button'; back.onclick = () => { location.hash = ''; };
   d.append(back);
