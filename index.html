@@ -883,8 +883,11 @@ function build(){
   // Les lettres du Roi écrites dans le Sheet après la rencontre
   flux.forEach(r => { if(r.date > RENCONTRE) lettres.set('flux-' + r.date, {id:'flux-' + r.date, de:'roi', date:r.date, t:'99', flux:true,
     epi:r.citation, src:[r.auteur, r.oeuvre].filter(Boolean).join(', '), mot:r.mot, reponse:r.reponse}); });
-  const L = Array.from(lettres.values()).filter(l => l.mot || l.epi).sort((a, b) => (a.date + a.t) < (b.date + b.t) ? -1 : 1);
-  L.forEach(l => { l.revele = l.legacy || reveleD(l.date); l.lue = l.flux ? isRead(l.date) : S.lusL.includes(l.id); });
+  // Un même soir : la lettre du Roi (ouverte à 21 h), puis la réponse de Ma Reine
+  const cle = l => l.date + (l.de === 'roi' ? '0' : '1') + l.t;
+  const L = Array.from(lettres.values()).filter(l => l.mot || l.epi).sort((a, b) => cle(a) < cle(b) ? -1 : 1);
+  // (ses lettres du temps du Sheet, le Roi les a déjà lues là-bas)
+  L.forEach(l => { l.revele = l.legacy || l.de === 'reine' || reveleD(l.date); l.lue = l.flux ? isRead(l.date) : (l.legacy && ME === 'roi') || S.lusL.includes(l.id); });
   // Ce qui est parti et déjà relu dans le formulaire n'a plus besoin d'attendre ici
   const dansForm = new Set(FORMROWS.map(r => r.id + '|' + r.auteur + '|' + r.mot));
   const avant = S.envois.length;
@@ -1042,7 +1045,7 @@ function showBienvenue(){
   const d = el('section', 'bienvenue');
   d.innerHTML = COURONNE + '<h1 tabindex="-1">Le grimoire est à nous deux.</h1><p class="sous">' + (ME === 'roi' ? 'Bienvenue chez toi, mon Roi.' : 'Le masque est tombé, ma Reine. Voici ce qui change.') + '</p>'
     + '<ul>'
-    + '<li>' + I_LETTRE + '<div><b>Nos lettres</b><span>On s\'écrit quand on veut. Tout se dévoile le soir, à ' + HEURE_DEBLOCAGE + ' h. Tu peux réagir, citer une phrase de l\'autre, et répondre.</span></div></li>'
+    + '<li>' + I_LETTRE + '<div><b>Nos lettres</b><span>Les lettres du Roi s\'ouvrent le soir, à ' + HEURE_DEBLOCAGE + ' h. Les tiennes partent chez lui dès que tu les scelles. Tu peux réagir, citer une phrase de l\'autre, et répondre.</span></div></li>'
     + '<li>' + I_Q + '<div><b>La question du jour</b><span>Chacun répond de son côté. Les deux réponses ne s\'affichent que quand on a répondu tous les deux.</span></div></li>'
     + '<li>' + I_LIVRE + '<div><b>Notre livre</b><span>Notre histoire, depuis le premier jour. Elle s\'écrit au fil des semaines, et tu peux écrire dans la marge.</span></div></li>'
     + '<li>' + I_ETOILE + '<div><b>Notre ciel</b><span>Chaque lettre allume une étoile : en or celles du Roi, en rouge celles de la Reine.</span></div></li>'
@@ -1058,8 +1061,11 @@ function salut(){
   const h = clock().getHours(), n = ME === 'roi' ? 'mon Roi' : 'ma Reine';
   return (h < 5 ? 'Tu devrais dormir, ' : h < 12 ? 'Bonjour, ' : h < 18 ? 'Bel après-midi, ' : 'Bonsoir, ') + n + '.';
 }
-const slotEcriture = () => clock().getHours() >= HEURE_DEBLOCAGE ? addDays(iso(clock()), 1) : iso(clock());
-const maLettreDuSlot = () => ST.lettres.find(l => l.de === ME && !l.flux && !l.legacy && l.date === slotEcriture() && !l.revele);
+// Le Roi écrit pour le prochain 21 h. Ma Reine répond au soir en cours : sa lettre part tout de suite chez le Roi.
+const slotEcriture = () => ME === 'reine' ? (ST.un ? ST.today : addDays(ST.today, -1))
+  : clock().getHours() >= HEURE_DEBLOCAGE ? addDays(iso(clock()), 1) : iso(clock());
+const maLettreDuSlot = () => ST.lettres.find(l => l.de === ME && !l.flux && !l.legacy && l.date === slotEcriture() && (ME === 'reine' || !l.revele));
+const PARTIE = () => 'Elle est partie chez ' + NOMS.roi.appel + '.';
 const quand = d => d === ST.today ? 'ce soir à ' + HEURE_DEBLOCAGE + ' h' : d === addDays(ST.today, 1) ? 'demain à ' + HEURE_DEBLOCAGE + ' h' : fmtLong(d) + ' à ' + HEURE_DEBLOCAGE + ' h';
 function rebours(out){
   const tick = () => {
@@ -1088,7 +1094,7 @@ function showHall(){
     const b = el('button', 'lbtn rouge', 'Ouvrir la lettre'); b.type = 'button'; b.onclick = () => { reveilSon(); location.hash = 'lettre-' + nl[0].id; };
     soir.append(b);
   } else if(!ST.un){
-    soir.innerHTML = '<p class="etiq">Ce soir, ' + HEURE_DEBLOCAGE + ' h</p><p class="gros">Les lettres s\'ouvrent dans <span class="cdm"></span>.</p>'
+    soir.innerHTML = '<p class="etiq">Ce soir, ' + HEURE_DEBLOCAGE + ' h</p><p class="gros">' + (!ST.lettres.some(l => l.de === 'roi' && l.date === ST.today) ? 'La prochaine page s\'ouvre' : ROI ? 'Ta lettre s\'ouvre chez ' + esc(autre) : 'La lettre de ' + esc(autre) + ' s\'ouvre') + ' dans <span class="cdm"></span>.</p>'
       + (sienneScellee ? '<p class="petit">' + esc(autre) + ' t\'a écrit. Sa lettre est scellée…</p>' : '');
     later(() => rebours(soir.querySelector('.cdm')), 0);
   } else {
@@ -1097,7 +1103,8 @@ function showHall(){
   const mienne = maLettreDuSlot();
   const etat = el('div', 'etat-l');
   if(mienne){
-    etat.innerHTML = '<span>Ta lettre est scellée ✓ <i>(' + esc(quand(mienne.date)) + ')</i></span>';
+    etat.innerHTML = ME === 'reine' ? '<span>Ta lettre est partie ✓ <i>(' + esc(NOMS.roi.appel) + ' peut la lire)</i></span>'
+      : '<span>Ta lettre est scellée ✓ <i>(' + esc(quand(mienne.date)) + ')</i></span>';
     const mod = el('button', 'lien', 'Modifier'); mod.type = 'button'; mod.onclick = () => { location.hash = 'ecrire'; }; etat.append(mod);
     soir.append(etat);
   } else {
@@ -1303,8 +1310,8 @@ function sectionLettre(l, liv){
   const a = el('div', 'actions');
   if(moi){
     const sa = ST.reacs.get(l.id + '|' + AUTRE);
-    a.innerHTML = '<p class="etat-p">' + (!l.revele ? 'Scellée. Elle s\'ouvrira ' + esc(quand(l.date)) + '.' : sa ? esc(NOMS[AUTRE].appel) + ' a réagi ' + esc(sa) : 'Ouverte ' + esc(fmtLong(l.date)) + '.') + '</p>';
-    if(!l.revele && !l.flux && !l.legacy){ const b = el('button', 'pbtn', 'Modifier'); b.type = 'button'; b.style.marginTop = '8px'; b.onclick = () => { location.hash = 'ecrire'; }; a.append(b); }
+    a.innerHTML = '<p class="etat-p">' + (!l.revele ? 'Scellée. Elle s\'ouvrira ' + esc(quand(l.date)) + '.' : sa ? esc(NOMS[AUTRE].appel) + ' a réagi ' + esc(sa) : l.de === 'reine' ? PARTIE() : 'Ouverte ' + esc(fmtLong(l.date)) + '.') + '</p>';
+    if(!l.flux && !l.legacy && (l.de === 'reine' ? l.date === slotEcriture() : !l.revele)){ const b = el('button', 'pbtn', 'Modifier'); b.type = 'button'; b.style.marginTop = '8px'; b.onclick = () => { location.hash = 'ecrire'; }; a.append(b); }
   } else {
     const r = el('div', 'reacs'); r.setAttribute('role', 'group'); r.setAttribute('aria-label', 'Ta réaction');
     const mine = () => ST.reacs.get(l.id + '|' + ME);
@@ -1352,7 +1359,7 @@ function showLettres(cible){
   // La page blanche à la fin : la suite
   const fin = el('div', 'couv');
   const mienne = maLettreDuSlot();
-  fin.innerHTML = '<h2>La suite…</h2><p class="par">' + (mienne ? 'Ta lettre est scellée. Elle s\'ouvrira ' + esc(quand(mienne.date)) + '.' : 'La prochaine page est blanche.') + '</p>';
+  fin.innerHTML = '<h2>La suite…</h2><p class="par">' + (mienne ? (ME === 'reine' ? 'Ta lettre est scellée. ' + PARTIE() : 'Ta lettre est scellée. Elle s\'ouvrira ' + esc(quand(mienne.date)) + '.') : 'La prochaine page est blanche.') + '</p>';
   const w = el('button', 'pbtn fort', mienne ? 'Modifier ma lettre' : '✒ Écrire ma lettre'); w.type = 'button'; w.style.marginTop = '18px';
   w.onclick = () => { location.hash = 'ecrire'; };
   fin.append(w);
@@ -1361,8 +1368,11 @@ function showLettres(cible){
   let debut;
   if(cible) debut = premierePage(pages, 'L-' + cible);
   if(debut == null || debut < 0){
-    const nl = ST.nonLues[0];
-    debut = nl ? premierePage(pages, 'L-' + nl.id) : L.length ? premierePage(pages, 'L-' + L[L.length - 1].id) : 0;
+    // On ouvre sur le soir du jour (sinon la page blanche de la suite).
+    // Le Roi, lui, tombe d'abord sur la réponse de Ma Reine qu'il n'a pas encore lue.
+    const nl = ROI ? ST.nonLues[0] : null;
+    const duJour = nl || L.find(l => l.date >= ST.today);
+    debut = duJour ? premierePage(pages, 'L-' + duJour.id) : premierePage(pages, 'fin');
   }
   feuilleter(ui, pages, {debut, change:(i, p) => {
     const l = p.sec.l;
@@ -1390,7 +1400,9 @@ function showEcrire(){
   let cite = b.cite || (ex && !b.mot ? ex.cite : '') || '';
   const d = el('section', 'ecrire');
   d.innerHTML = '<h1 tabindex="-1">' + (ex ? 'Ta lettre scellée' : 'Ta lettre') + '</h1>'
-    + '<p class="sub">Elle s\'ouvrira ' + esc(quand(slotEcriture())) + (ex ? '. Tu peux encore la modifier.' : ', et allumera une étoile ' + (ME === 'roi' ? 'd\'or' : 'rouge') + '.') + '</p>';
+    + '<p class="sub">' + (ME === 'reine'
+      ? (ex ? PARTIE() + ' Tu peux encore la retoucher.' : 'Elle partira chez ' + esc(NOMS.roi.appel) + ' dès que tu la scelles, et allumera une étoile rouge.')
+      : 'Elle s\'ouvrira ' + esc(quand(slotEcriture())) + (ex ? '. Tu peux encore la modifier.' : ', et allumera une étoile d\'or.')) + '</p>';
   const pap = el('div', 'papier');
   const citeBox = el('blockquote', 'citee');
   const majCite = () => {
@@ -1424,7 +1436,7 @@ function showEcrire(){
     build();
     // Le cachet de cire
     const c = el('div', 'cachet-anim'); c.setAttribute('role', 'status');
-    c.innerHTML = CACHET + '<p>Scellée. Elle s\'ouvrira ' + esc(quand(slotEcriture())) + '.</p>';
+    c.innerHTML = CACHET + '<p>Scellée. ' + (ME === 'reine' ? PARTIE() : 'Elle s\'ouvrira ' + esc(quand(slotEcriture())) + '.') + '</p>';
     document.body.append(c); Snd.play('sceau'); buzz([20, 60, 30]);
     setTimeout(() => { c.remove(); location.hash = 'lettre-' + id; }, RM ? 900 : 2300);
   };
