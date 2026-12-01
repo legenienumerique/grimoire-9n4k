@@ -1091,7 +1091,7 @@ function showHall(){
   if(nl.length){
     soir.classList.add('attend');
     soir.innerHTML = '<p class="etiq">Une lettre t\'attend</p><p class="gros">' + (nl.length > 1 ? nl.length + ' lettres de ' + esc(autre) + ' t\'attendent.' : 'Une lettre de ' + esc(autre) + ' t\'attend.') + '</p>';
-    const b = el('button', 'lbtn rouge', 'Ouvrir la lettre'); b.type = 'button'; b.onclick = () => { reveilSon(); location.hash = 'lettre-' + nl[0].id; };
+    const b = el('button', 'lbtn rouge', 'Ouvrir la lettre'); b.type = 'button'; b.onclick = () => { reveilSon(); location.hash = 'lettre-' + (ROI ? nl[0] : nl[nl.length - 1]).id; };   // Ma Reine : la lettre du soir
     soir.append(b);
   } else if(!ST.un){
     soir.innerHTML = '<p class="etiq">Ce soir, ' + HEURE_DEBLOCAGE + ' h</p><p class="gros">' + (!ST.lettres.some(l => l.de === 'roi' && l.date === ST.today) ? 'La prochaine page s\'ouvre' : ROI ? 'Ta lettre s\'ouvre chez ' + esc(autre) : 'La lettre de ' + esc(autre) + ' s\'ouvre') + ' dans <span class="cdm"></span>.</p>'
